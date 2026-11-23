@@ -2,18 +2,12 @@ custom_audience:
   HANDLER: snowflake
   OUTPUT_PATH: /mnt/staplesmedia/snowflake/output/Custom_Audience_Automation
   audience_requests:
-    lapsed:
+    vertical_market:
       requests:
         - name: Q3-Workplace-Refresh
-          lapsed_window:
-            inner_months: 6
-            outer_months: 24
           filters:
-            dept_id:
-              value: 12,13
-          params:
-            lookback_months: 24
-            max_emails: 100
+            industry:
+              value: Education, Technology
           flags:
             active: 'Y'
             automatic_refresh: 'N'
