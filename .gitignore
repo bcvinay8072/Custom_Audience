@@ -1,6 +1,7 @@
-# Ignore everything at root except dashboard/ and .gitignore
+# Ignore everything at root except dashboard/, requests/, and .gitignore
 /*
 !/dashboard/
+!/requests/
 !.gitignore
 
 # Dashboard ignores
