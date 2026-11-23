@@ -4,6 +4,12 @@ interface JobStatusProps {
   isSubmitted?: boolean;
   submissionId?: number;
   audienceName?: string;
+  gitPushStatus?: {
+    loading?: boolean;
+    success?: boolean;
+    message?: string;
+    filename?: string;
+  } | null;
   onPushToLiveRamp?: () => void;
   onReset?: () => void;
   onStartExecution?: () => void;
@@ -22,6 +28,7 @@ export const JobStatus: React.FC<JobStatusProps> = ({
   isSubmitted = false,
   submissionId = 0,
   audienceName,
+  gitPushStatus,
   onPushToLiveRamp,
   onReset,
   onStartExecution,
@@ -300,13 +307,36 @@ export const JobStatus: React.FC<JobStatusProps> = ({
                 <path d="M7 16h4" />
               </svg>
             </div>
-            <div>
+            <div className="flex-1 min-w-0">
               <div className="text-xs sm:text-sm font-bold text-slate-900 leading-tight">
                 Request Submitted
               </div>
               <div className="text-[11px] text-slate-500 mt-0.5 font-medium">
                 {currentStep >= 1 ? timestamps.submitted : 'Awaiting submission'}
               </div>
+              {/* Git push status sentence — live status note without an extra stage */}
+              {currentStep >= 1 && gitPushStatus && (
+                <div className="text-[11px] mt-1 font-medium transition-all animate-fadeIn">
+                  {gitPushStatus.loading ? (
+                    <span className="text-blue-600 flex items-center space-x-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-blue-500 animate-ping inline-block" />
+                      <span>Pushing YAML to git repo (dev branch: requests/)...</span>
+                    </span>
+                  ) : gitPushStatus.success ? (
+                    <span className="text-emerald-700 flex items-center space-x-1">
+                      <span className="text-emerald-600 font-bold">✓</span>
+                      <span>
+                        {gitPushStatus.message || `Pushed request YAML to dev branch under requests/${gitPushStatus.filename || ''}`}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="text-amber-700 flex items-center space-x-1">
+                      <span className="text-amber-600 font-bold">•</span>
+                      <span>{gitPushStatus.message || 'Saved to requests/'}</span>
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>

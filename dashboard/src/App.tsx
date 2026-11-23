@@ -8,6 +8,7 @@ import { ReportsView } from './components/reports/ReportsView';
 import { RightPanel } from './components/layout/RightPanel';
 import { BottomActionBar } from './components/layout/BottomActionBar';
 import { generateYamlConfig } from './utils/yamlGenerator';
+import { pushYamlToGitRepo, GitPushStatus } from './utils/gitService';
 
 const DEFAULT_AUDIENCE: AudienceRequest = {
   name: 'Q3-Workplace-Refresh',
@@ -43,6 +44,7 @@ export const App: React.FC = () => {
   const [isContactModalOpen, setIsContactModalOpen] = useState(false);
   const [isJobSubmitted, setIsJobSubmitted] = useState<boolean>(false);
   const [submissionId, setSubmissionId] = useState<number>(0);
+  const [gitPushStatus, setGitPushStatus] = useState<GitPushStatus | null>(null);
 
   // Restore draft from localStorage if present (and not a greeting)
   useEffect(() => {
@@ -74,12 +76,50 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     setIsJobSubmitted(true);
     setSubmissionId((prev) => prev + 1);
+
+    const cleanName = (audienceData.name || 'custom_audience')
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .replace(/_+/g, '_');
+    const filename = `${cleanName}.yml`;
+
+    setGitPushStatus({
+      loading: true,
+      filename,
+    });
+
     setSubmitSuccessNotice(
-      `Audience "${audienceData.name}" submitted. Databricks job queued for execution.`
+      `Audience "${audienceData.name}" submitted. Pushing YAML to dev branch under requests/${filename}...`
     );
+
+    try {
+      const yamlContent = generateYamlConfig(audienceData);
+      const res = await pushYamlToGitRepo(yamlContent, audienceData.name);
+      setGitPushStatus({
+        loading: false,
+        success: res.success,
+        message: res.message,
+        filename: res.filename || filename,
+        branch: res.branch || 'dev',
+      });
+      if (res.success) {
+        setSubmitSuccessNotice(
+          `Audience "${audienceData.name}" submitted & YAML pushed to dev branch under requests/${filename}.`
+        );
+      }
+    } catch (e: any) {
+      setGitPushStatus({
+        loading: false,
+        success: false,
+        message: `Failed to push YAML: ${e?.message || 'Error'}`,
+        filename,
+        branch: 'dev',
+      });
+    }
+
     setTimeout(() => setSubmitSuccessNotice(null), 6000);
   };
 
@@ -99,6 +139,7 @@ export const App: React.FC = () => {
   const handleNewAudience = () => {
     setIsJobSubmitted(false);
     setSubmissionId(0);
+    setGitPushStatus(null);
     setAudienceData({
       name: 'Custom-Audience-Request',
       audience_type: 'active_purchasers',
@@ -257,9 +298,11 @@ export const App: React.FC = () => {
                   submissionId={submissionId}
                   audienceName={audienceData.name}
                   currentNavTab={currentNavTab}
+                  gitPushStatus={gitPushStatus}
                   onReset={() => {
                     setIsJobSubmitted(false);
                     setSubmissionId(0);
+                    setGitPushStatus(null);
                   }}
                   onStartExecution={handleSubmit}
                 />

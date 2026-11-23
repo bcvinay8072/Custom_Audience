@@ -8,6 +8,12 @@ interface RightPanelProps {
   submissionId?: number;
   audienceName?: string;
   currentNavTab?: string;
+  gitPushStatus?: {
+    loading?: boolean;
+    success?: boolean;
+    message?: string;
+    filename?: string;
+  } | null;
   onReset?: () => void;
   onStartExecution?: () => void;
 }
@@ -17,6 +23,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   submissionId = 0,
   audienceName,
   currentNavTab,
+  gitPushStatus,
   onReset,
   onStartExecution,
 }) => {
@@ -68,6 +75,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
           isSubmitted={isSubmitted}
           submissionId={submissionId}
           audienceName={audienceName}
+          gitPushStatus={gitPushStatus}
           onReset={onReset}
           onStartExecution={onStartExecution}
         />
