@@ -1,0 +1,24 @@
+custom_audience:
+  HANDLER: snowflake
+  OUTPUT_PATH: /mnt/staplesmedia/snowflake/output/Custom_Audience_Automation
+  audience_requests:
+    lapsed:
+      requests:
+        - name: Q3-Workplace-Refresh
+          lapsed_window:
+            inner_months: 6
+            outer_months: 12
+          filters:
+            dept_id:
+              value: 12,13
+          params:
+            lookback_months: 24
+            max_emails: 100
+          flags:
+            active: 'Y'
+            automatic_refresh: 'N'
+            onetime: 'Y'
+          file_name:
+            vendor: CUSTOM
+            brand: CUSTOM
+            tactic: CUSTOM
