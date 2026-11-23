@@ -1,0 +1,685 @@
+# =============================================================================
+# Custom audience automation — SOURCE config
+# =============================================================================
+# Queries, email resolution, suppression references, buyer strategies, validations.
+# Merged at runtime with custom_audience_requests.yml under context.config.custom_audience.
+#
+#   custom_audience_source.*     — this file (base_query, email_mapping, validations)
+#   custom_audience_requests.*   — audience rows (name, filters, flags, file_name)
+#   prediction_sa|dotcom.data_fetch_query.bubu_email_list — privacy suppression
+#   custom_audience_selection.*  — legacy new_and_young / offshelf (customer_dna.yml)
+#
+# CSV content: single column EMAIL = SHA-256 hash of lowercase trimmed address (hex)
+# =============================================================================
+custom_audience:
+  shared:
+    # Privacy suppression: context.config["prediction_sa|dotcom"]["data_fetch_query"]["bubu_email_list"]
+    product_master_table: EDH.PRODUCT.PRODUCT_MASTER
+    product_master_sku_exclude_pattern: "%[a-z0-9]%"
+    # Eco products: ECO_ID_IND = Y means SKU has eco ID associated
+    product_master_eco_id_column: ECO_ID_IND
+    product_master_eco_id_active_values: ["Y"]
+
+  parameters:
+    defaults:
+      grain: MONTH
+      buyer_strategy: active
+      lookback_months: 12
+      lapsed_inner_months: 6
+      lapsed_outer_months: 12
+      p_primary_category: ALL
+      p_division: ALL
+      p_brand: ALL
+      p_unified_vendor_name: ALL
+      p_dept: ALL
+      p_class: ALL
+      p_class_num: ALL
+    sftp:
+      port: 22
+      to_directory: files
+      known_hosts: known_hosts
+    file_name:
+      prefix: SMN
+      audience_suffix: AUDIENCE
+      include_timestamp: false
+    output:
+      email_column: EMAIL
+      hash_algorithm: sha256
+      # Per-run purchase audit CSV (customer_key + min/max purchase dates). Not sent to LiveRamp.
+      # When enabled=false, the heavy diagnostics Snowflake query is also skipped.
+      purchase_audit:
+        enabled: false
+        subfolder: audit_logs
+        include_timestamp: true
+      # Distinct customer-number CSV from the same audience DataFrame (not sent to LiveRamp).
+      # Metrics (email/customer counts) are taken from this cached Spark result — no extra Snowflake query.
+      customer_tracking:
+        enabled: true
+        subfolder: audit_logs
+        include_timestamp: true
+    # automatic_refresh cadence — evaluated against Databricks job trigger date
+    # Schedule the job (e.g. every Monday); code runs rows only when frequency is due.
+    refresh_schedule:
+      default_frequency: weekly
+      supported_frequencies: [daily, weekly, biweekly, monthly, quarterly, yearly]
+
+  # Buyer strategies — how customers are selected on top of the base transaction query.
+  # Add new strategies here (no Python changes) using a supported selection_mode:
+  #   distinct         — customers with any matching txn in the date window (active)
+  #   lapsed_except    — purchased in historical window, not in recent window (lapsed)
+  #   first_purchase   — first qualifying purchase within lookback (new)
+  #   standalone_query — full SQL from standalone_queries.<standalone_query_key>
+  #   template         — custom customer_selection_template with {base_query} placeholders
+  buyer_strategies:
+    active:
+      description: Customers who purchased matching products within the date window
+      selection_mode: distinct
+      tactic: ACTIVEBUYER
+      default_lookback_months: 12
+
+    lapsed:
+      description: Purchased in outer window but NOT in inner window (months or years)
+      selection_mode: lapsed_except
+      tactic: LAPSEDBUYER
+      default_inner_months: 6
+      default_outer_months: 12
+      default_inner_years: 3
+      default_outer_years: 5
+      historical_date_filter:
+        sa: "AND txn.ORD_TMS >= DATEADD(MONTH, -{lapsed_outer_months}, {anchor_date}) AND txn.ORD_TMS < DATEADD(MONTH, -{lapsed_inner_months}, {anchor_date})"
+        dotcom: "AND txn.SALES_VISIT_DATE >= DATEADD(MONTH, -{lapsed_outer_months}, {anchor_date}) AND txn.SALES_VISIT_DATE < DATEADD(MONTH, -{lapsed_inner_months}, {anchor_date})"
+      recent_date_filter:
+        sa: "AND txn.ORD_TMS >= DATEADD(MONTH, -{lapsed_inner_months}, {anchor_date})"
+        dotcom: "AND txn.SALES_VISIT_DATE >= DATEADD(MONTH, -{lapsed_inner_months}, {anchor_date})"
+      historical_date_filter_years:
+        sa: "AND txn.ORD_TMS >= DATEADD(YEAR, -{lapsed_outer_years}, {anchor_date}) AND txn.ORD_TMS <= DATEADD(YEAR, -{lapsed_inner_years}, {anchor_date})"
+        dotcom: "AND txn.SALES_VISIT_DATE >= DATEADD(YEAR, -{lapsed_outer_years}, {anchor_date}) AND txn.SALES_VISIT_DATE <= DATEADD(YEAR, -{lapsed_inner_years}, {anchor_date})"
+      recent_date_filter_years:
+        sa: "AND txn.ORD_TMS >= DATEADD(YEAR, -{lapsed_inner_years}, {anchor_date})"
+        dotcom: "AND txn.SALES_VISIT_DATE >= DATEADD(YEAR, -{lapsed_inner_years}, {anchor_date})"
+
+    new:
+      description: First purchase within lookback window
+      selection_mode: first_purchase
+      tactic: NEWBUYER
+      default_lookback_months: 12
+      lookback_param: lookback_months
+
+    new_and_young:
+      description: SA new and young buyers — legacy txn + EDH email SQL (customer_dna.yml)
+      selection_mode: standalone_query
+      tactic: NEWYOUNGBUYER
+      execution: standalone_query
+      channel_constraint: SA
+      standalone_query_key: new_and_young
+      customer_selection_key: new_and_young_customer_selection
+      param_resolver: rolling_txn_window
+      param_resolver_audience_type: new_and_young
+      product_category_wildcard: true
+      sql_suppression: true
+      required_params:
+        - txn_start_date
+        - product_category
+        - min_txn_start_yearmonth
+      output_columns:
+        - EMAIL
+
+    # Explicit MASTER_CUSTOMER_NUM list → SA email mapping + privacy suppression → hashed CSV / LiveRamp
+    master_customer_list:
+      description: Resolve marketable SA emails for an explicit MASTER_CUSTOMER_NUM list
+      selection_mode: standalone_query
+      tactic: CUSTOM
+      execution: composed
+      channel_constraint: SA
+      customer_selection_key: master_customer_list
+      sql_suppression: true
+      required_params:
+        - master_customer_values
+      output_columns:
+        - EMAIL
+
+    # Firmographic vertical market (ULTMT_CMPY_VERTICAL_MKT_DSCR) → SA emails
+    vertical_market:
+      description: Active marketable SA master accounts classified under a vertical market
+      selection_mode: standalone_query
+      tactic: CUSTOM
+      execution: composed
+      channel_constraint: SA
+      customer_selection_key: vertical_market
+      sql_suppression: true
+      required_params:
+        - vertical_market_values
+      output_columns:
+        - EMAIL
+
+    # Lapsed customers of EITHER a class group OR a department group (true OR —
+    # unlike filters.class + filters.dept_id on one row, which the base_query
+    # ANDs via two separate joins). Union the two SA transaction slices, then
+    # apply the lapsed exclusion (no matching purchase in the inner window)
+    # across the union of both groups' purchases together.
+    lapsed_class_or_dept:
+      description: >
+        SA customers who purchased a matching class OR a matching
+        department within the outer window, with no purchase of EITHER
+        group within the inner window (single unioned "lapsed" audience).
+      selection_mode: standalone_query
+      tactic: LAPSEDBUYER
+      execution: composed
+      channel_constraint: SA
+      customer_selection_key: lapsed_class_or_dept
+      sql_suppression: true
+      required_params:
+        - class_nums_pipe
+        - dept_ids_pipe
+        - lapsed_inner_months
+        - lapsed_outer_months
+      output_columns:
+        - EMAIL
+
+  # Defaults applied per audience type (merged before each row; row overrides win)
+  audience_type_defaults:
+    lapsed:
+      channel: SA
+      buyer_strategy: lapsed
+      lapsed_window:
+        inner_months: 6
+        outer_months: 12
+    new_and_young:
+      channel: SA
+      buyer_strategy: new_and_young
+      params:
+        new_young_lookback_months: 24
+        new_customer_months: 12
+    active_purchasers:
+      channel: BOTH
+      buyer_strategy: active
+      params:
+        lookback_months: 24
+    eol:
+      channel: DOTCOM
+      buyer_strategy: active
+      tactic: EOLBUYER
+      params:
+        lookback_months: 24
+    offshelf:
+      audience_handler: off_shelf_all_retails_online_omni
+      params:
+        months_lookback: 12
+    master_customer:
+      channel: SA
+      buyer_strategy: master_customer_list
+      tactic: CUSTOM
+      params:
+        # Cap distinct emails PER master customer (not an audience-wide total).
+        max_emails: 999
+    vertical_market:
+      channel: SA
+      buyer_strategy: vertical_market
+      tactic: CUSTOM
+      params:
+        max_emails: 999
+        lookback_months: 24
+        industry_filter: ""
+        vendor_purchase_filter: ""
+
+  # Row schema: name, filters, optional overrides (channel, params, lapsed_window, flags, tactic)
+  # Output filenames auto-derived; optional file_name block for one-off taxonomy overrides
+  # New audience types: add a section under audience_requests + defaults in audience_type_defaults
+  # New selection logic: add a buyer_strategies entry with a supported selection_mode
+  # Section-level defaults + audience_type_defaults supply channel, params, flags, lapsed_window
+
+  # Maps short filter keys to SA PRMRY_PDT_CAT_DSCR values (used by standalone_query strategies)
+  product_category_aliases:
+    jansan: "JanSan and Facility Supplies"
+    jan_san: "JanSan and Facility Supplies"
+    "jan san": "JanSan and Facility Supplies"
+    breakroom: Breakroom
+    food_breakroom: "Food & Breakroom"
+    "food & breakroom": "Food & Breakroom"
+
+  # Reusable param resolvers for standalone_query strategies (referenced by param_resolver key)
+  param_resolvers:
+    rolling_txn_window:
+      lookback_months_param: new_young_lookback_months
+      inner_months_param: new_customer_months
+      txn_start_date_param: txn_start_date
+      min_txn_yearmonth_param: min_txn_start_yearmonth
+      default_lookback_months: 24
+      default_inner_months: 12
+  filter_schema:
+    vendor: {field: vendor}
+    dept: {field: department, name_field: department, id_field: corp_department_ids}
+    dept_id: {field: corp_department_ids, aliases: [corp_department_id, department_id, hierarchy_corp_department_id]}
+    brand: {field: brand, aliases: [brad]}
+    brand_exclude: {field: brand_exclude, aliases: [exclude_brand, brands_exclude, excluded_brands]}
+    # Customer-level "has not purchased this vendor" — NOT EXISTS over the customer's
+    # purchase history (any dept), unlike brand_exclude's row-level filter. Bound to
+    # params.vendor_exclude_lookback_months, else lookback_months, else unbounded.
+    vendor_exclude: {field: vendor_exclude, aliases: [exclude_vendor, vendors_exclude, excluded_vendors]}
+    primary_category: {field: primary_category, aliases: [category]}
+    division: {field: division}
+    class: {name_field: class_name, num_field: class_num}
+    sku: {field: sku_list, aliases: [sku_number, skus]}
+    eco_id: {source: PRODUCT_MASTER, column: ECO_ID_IND, active_values: [Y], inactive: [N, U]}
+    master_customer_num: {field: master_customer_list, aliases: [mstr_cust_nmb, master_customer, master_customers, customer_list]}
+    vertical_market: {field: vertical_market, aliases: [vertical, vertical_markets, sub_vertical, ultmt_cmpy_vertical_mkt_dscr]}
+    industry: {field: industry, aliases: [spls_indus_nm, industry_name]}
+    # vertical_market only: master account has a contact flagged as a decision maker on
+    # NEXT_GEN_SLS_CONTACTS_MSTR_V. Combine with decision_maker_titles (TITLE ILIKE ANY
+    # match — preferred; AREAS_OF_INFLUENCE is sparsely populated so title matching
+    # captures far more real decision makers) or decision_maker_areas (narrows to
+    # specific "<Area> - DM" AREAS_OF_INFLUENCE tags). If neither is set, falls back to
+    # the blanket AREAS_OF_INFLUENCE ILIKE '%DM%' check (any category).
+    decision_maker: {field: decision_maker, aliases: [is_decision_maker, dm]}
+    decision_maker_titles: {field: decision_maker_titles, aliases: [decision_maker_title, dm_titles]}
+    decision_maker_areas: {field: decision_maker_areas, aliases: [decision_maker_area, dm_areas]}
+
+  # Cross-filter validation rules (enforced before SQL execution)
+  validations:
+    product_filter_required:
+      enabled: true
+    visit_split:
+      supported_selection_modes: [distinct, lapsed_except]
+    cross_filter:
+      sku_vendor_match:
+        enabled: true
+        description: When vendor and SKU filters are both set, every SKU must map to that vendor in pyramid
+        when: [vendor, sku_list]
+        lookup_table: CAP.PRD_USD_OPV.PYRAMID_PDT_CORE_V
+        sku_column: sku
+        attribute_column: unified_vendor_name
+        filter_param: vendor
+      sku_brand_match:
+        enabled: true
+        description: When brand and SKU filters are both set, every SKU must map to that brand in pyramid
+        when: [brand, sku_list]
+        lookup_table: CAP.PRD_USD_OPV.PYRAMID_PDT_CORE_V
+        sku_column: sku
+        attribute_column: unified_brand_name
+        filter_param: brand
+      vendor_brand_match:
+        enabled: true
+        description: When vendor and brand filters are both set, brand must belong to vendor in pyramid
+        when: [vendor, brand]
+        lookup_table: CAP.PRD_USD_OPV.PYRAMID_PDT_CORE_V
+        sku_column: sku
+        attribute_column: unified_brand_name
+        filter_param: brand
+        scope_param: vendor
+        scope_column: unified_vendor_name
+
+  # ---------------------------------------------------------------------------
+  # SQL templates
+  # ---------------------------------------------------------------------------
+  # Standalone queries (not composed from base_query + email_mapping)
+  standalone_queries:
+    # Explicit MASTER_CUSTOMER_NUM list (composed with SA email_mapping + suppression).
+    # Placeholder master_customer_values is a Snowflake VALUES list, e.g. (1621279),(70104006)
+    master_customer_list: |
+      SELECT DISTINCT TRY_TO_NUMBER(TRIM(mc.mstr_cust_nmb::VARCHAR)) AS CUSTOMER_ID
+      FROM (VALUES {master_customer_values}) AS mc(mstr_cust_nmb)
+      INNER JOIN (
+          SELECT DISTINCT MSTR_CUST_NMB
+          FROM CAP.PRD_CONTR_DMV.D_CUST_FLAT_V
+          WHERE CUST_LVL = 'MASTER' AND SRC_SYS_CD IN ('08')
+            AND SRC_MSTR_CUST_STAT_CD = 'ACT' AND DO_NOT_MKT_IND = 'N'
+      ) cust_filter ON TRY_TO_NUMBER(TRIM(mc.mstr_cust_nmb::VARCHAR))
+          = TRY_TO_NUMBER(TRIM(cust_filter.MSTR_CUST_NMB::VARCHAR))
+      WHERE TRY_TO_NUMBER(TRIM(mc.mstr_cust_nmb::VARCHAR)) IS NOT NULL
+
+    # Firmographic vertical market from D_CUST_MSTR_FRMGRPHC_V (not D_CUST_FLAT_V).
+    # Placeholder vertical_market_values is a SQL IN list, e.g. 'LODGING AND RESTAURANTS'
+    # Optional industry_filter / vendor_purchase_filter / decision_maker_filter are full
+    # AND clauses or empty.
+    vertical_market: |
+      SELECT DISTINCT TRY_TO_NUMBER(TRIM(cust.MSTR_CUST_NMB::VARCHAR)) AS CUSTOMER_ID
+      FROM CAP.PRD_CONTR_DMV.D_CUST_MSTR_FRMGRPHC_V firmo
+      INNER JOIN CAP.PRD_CONTR_DMV.D_CUST_FLAT_V cust
+          ON firmo.MSTR_CUST_KY = cust.MSTR_CUST_KY
+      WHERE cust.CUST_LVL = 'MASTER'
+        AND cust.SRC_SYS_CD IN ('08')
+        AND cust.SRC_MSTR_CUST_STAT_CD = 'ACT'
+        AND cust.DO_NOT_MKT_IND = 'N'
+        AND TRY_TO_NUMBER(TRIM(cust.MSTR_CUST_NMB::VARCHAR)) IS NOT NULL
+        AND UPPER(TRIM(firmo.ULTMT_CMPY_VERTICAL_MKT_DSCR)) IN ({vertical_market_values})
+        {industry_filter}
+        {vendor_purchase_filter}
+        {decision_maker_filter}
+
+    # Lapsed union of a class group OR a department group (SA only). Two
+    # independent transaction slices (class match, dept match) are UNION
+    # ALL'd into one pool, then the lapsed exclusion (no purchase of EITHER
+    # group in the inner window) is applied across that combined pool — a
+    # customer who bought class 759 last month and dept 90 eight months ago
+    # is correctly excluded (still "recent" via the class purchase), not
+    # just evaluated against whichever group they matched first.
+    # Placeholders: class_nums_pipe / dept_ids_pipe are pipe-delimited value
+    # lists (e.g. "759" or "993|210|370|759", "90|97|99"); lapsed_outer_months
+    # / lapsed_inner_months come straight from the row's lapsed_window block.
+    lapsed_class_or_dept: |
+      WITH matching_txns AS (
+          SELECT txn.MSTR_CUST_NMB AS CUSTOMER_ID, txn.ORD_TMS AS TRANSACTION_DATE
+          FROM CAP.PRD_CONTR_DMV.F_SHIP_LN_ALL_V txn
+          INNER JOIN (
+              SELECT TRIM(REGEXP_REPLACE(sku::VARCHAR, '^0+', '')) AS sku_num
+              FROM CAP.PRD_USD_OPV.PYRAMID_PDT_HRC_V
+              WHERE sku IS NOT NULL
+                AND (
+                      TRIM(COALESCE(class_id::VARCHAR, '')) IN (
+                          SELECT TRIM(VALUE::STRING) FROM TABLE(SPLIT_TO_TABLE('{class_nums_pipe}', '|')))
+                   OR TRIM(COALESCE(sa_class_id::VARCHAR, '')) IN (
+                          SELECT TRIM(VALUE::STRING) FROM TABLE(SPLIT_TO_TABLE('{class_nums_pipe}', '|')))
+                   OR TRIM(COALESCE(pph_class_id::VARCHAR, '')) IN (
+                          SELECT TRIM(VALUE::STRING) FROM TABLE(SPLIT_TO_TABLE('{class_nums_pipe}', '|')))
+                )
+          ) hrc ON hrc.sku_num = TRIM(REGEXP_REPLACE(txn.SKU_NUMBER::VARCHAR, '^0+', ''))
+          WHERE txn.SRC_SYS_CD IN ('08', '16')
+            AND txn.STD_FINL_FILTER_IND = 'N'
+            AND txn.TRN_TYP_CD = 'SALE'
+            AND UPPER(COALESCE(txn.PRMRY_PDT_CAT_DSCR, '')) <> 'PROMO'
+            AND COALESCE(txn.MSTR_CUST_NM, '') NOT ILIKE '%\\_ZZZ%' ESCAPE '\\'
+            AND txn.MSTR_CUST_NMB IS NOT NULL
+            AND txn.ORD_TMS >= DATEADD(MONTH, -{lapsed_outer_months}, CURRENT_DATE())
+
+          UNION ALL
+
+          SELECT txn.MSTR_CUST_NMB AS CUSTOMER_ID, txn.ORD_TMS AS TRANSACTION_DATE
+          FROM CAP.PRD_CONTR_DMV.F_SHIP_LN_ALL_V txn
+          INNER JOIN EDH.PRODUCT.PRODUCT_MASTER pm_dept
+              ON CAST(pm_dept.sku_num AS VARCHAR)
+               = CAST(TRIM(REGEXP_REPLACE(txn.SKU_NUMBER::VARCHAR, '^0+', '')) AS VARCHAR)
+             AND pm_dept.HIERARCHY_CORP_DEPARTMENT_ID IN (
+                 SELECT TRY_TO_NUMBER(TRIM(VALUE::STRING)) FROM TABLE(SPLIT_TO_TABLE('{dept_ids_pipe}', '|')))
+          WHERE txn.SRC_SYS_CD IN ('08', '16')
+            AND txn.STD_FINL_FILTER_IND = 'N'
+            AND txn.TRN_TYP_CD = 'SALE'
+            AND UPPER(COALESCE(txn.PRMRY_PDT_CAT_DSCR, '')) <> 'PROMO'
+            AND COALESCE(txn.MSTR_CUST_NM, '') NOT ILIKE '%\\_ZZZ%' ESCAPE '\\'
+            AND txn.MSTR_CUST_NMB IS NOT NULL
+            AND txn.ORD_TMS >= DATEADD(MONTH, -{lapsed_outer_months}, CURRENT_DATE())
+      )
+      SELECT CUSTOMER_ID
+      FROM matching_txns
+      GROUP BY CUSTOMER_ID
+      HAVING MAX(TRANSACTION_DATE) < DATEADD(MONTH, -{lapsed_inner_months}, CURRENT_DATE())
+
+    # Txn-only slice (for stage logging).
+    new_and_young_customer_selection: |
+      SELECT DISTINCT RC.MSTR_CUST_NMB AS CUSTOMER_ID
+      FROM (
+          SELECT DISTINCT MSTR_CUST_NMB
+          FROM (
+              SELECT MSTR_CUST_NMB,
+                  TO_NUMBER(TO_CHAR(MIN(ORD_TMS), 'YYYYMM')) AS MIN_YEAR_MON
+              FROM CAP.PRD_CONTR_DMV.F_SHIP_LN_V
+              WHERE ORD_TMS >= '{txn_start_date}'
+                AND SRC_SYS_CD IN ('08') AND STD_FINL_FILTER_IND = 'N'
+                AND TRN_TYP_CD = 'SALE' AND TOT_SLS_AMT > '0.01'
+                AND UPPER(PRMRY_PDT_CAT_DSCR) NOT IN ('PROMO')
+                AND PRMRY_PDT_CAT_DSCR ILIKE '{product_category}'
+              GROUP BY MSTR_CUST_NMB
+          ) txn_agg
+          WHERE MIN_YEAR_MON >= '{min_txn_start_yearmonth}'
+      ) RC
+      INNER JOIN (
+          SELECT DISTINCT MSTR_CUST_NMB
+          FROM CAP.PRD_CONTR_DMV.D_CUST_FLAT_V
+          WHERE CUST_LVL = 'MASTER' AND SRC_SYS_CD IN ('08')
+            AND SRC_MSTR_CUST_STAT_CD = 'ACT' AND DO_NOT_MKT_IND = 'N'
+      ) cust_filter ON TRY_TO_NUMBER(TRIM(RC.MSTR_CUST_NMB::VARCHAR))
+          = TRY_TO_NUMBER(TRIM(cust_filter.MSTR_CUST_NMB::VARCHAR))
+
+    # Full production query (matches customer_dna custom_audience_selection.new_and_young).
+    new_and_young: |
+      SELECT DISTINCT LOWER(TRIM(customer_base.EMAIL_ADDRESS)) AS EMAIL
+      FROM (
+          SELECT
+              std_data.SOURCE_ID,
+              std_data.SOURCE_SUB_TYPE,
+              CASE
+                  WHEN std_data.SOURCE_SUB_TYPE = 'SBA_USER'
+                      THEN TO_CHAR(TRY_TO_NUMBER(SPLIT_PART(xref.source_id, '-', -2)))
+                  WHEN std_data.SOURCE_SUB_TYPE = 'SF_CONTACT'
+                      THEN (
+                          SELECT MIN(CUSTOMER_NUMBER)
+                          FROM EDH.CUSTOMER.sf_account_source
+                          WHERE SOURCE_ID = std_data.SOURCE_ID
+                            AND CUSTOMER_STATUS = 'ACT'
+                            AND IS_TEST = 'N'
+                            AND SOURCE_STATUS = 'ACTIVE'
+                      )
+              END AS BU_MSTR_CUST_NMB,
+              eml.EMAIL_ADDRESS
+          FROM EDH.CUSTOMER.site_person_relation_v spr
+          INNER JOIN EDH.CUSTOMER.source_to_golden_xref_v xref
+              ON xref.person_id = spr.PERSON_ID
+          INNER JOIN (
+              SELECT * FROM EDH.CUSTOMER.standardized_data_v
+              WHERE PRIMARY_EMAIL IS NOT NULL
+                AND SOURCE_SUB_TYPE IN ('SBA_USER','SF_CONTACT')
+                AND ROW_STATUS_CODE = 'ACTIVE'
+          ) std_data
+              ON xref.source_id = std_data.SOURCE_ID
+              AND xref.source_type_code = std_data.SOURCE_SUB_TYPE
+          INNER JOIN (
+              SELECT * FROM EDH.CUSTOMER.contact_email_v
+              WHERE VALID_IND='Y' AND DOMAIN_VALID_IND='Y' AND ROW_STATUS_CODE='ACTIVE'
+                AND EMAIL_DOMAIN NOT ILIKE '%staples%'
+                AND NVL(HARD_BOUNCE_COUNT,0) = 0
+                AND DELIVERABLE_IND ='Y'
+                AND VALIDATION_RESULT NOT IN ('INVALID_FORMAT', 'INVALID_EMAIL')
+                AND UPPER(EMAIL_DOMAIN) NOT IN (
+                    'STAPLES.COM', 'NONE.COM', '*****.***', '****.***',
+                    '***.*', 'TEST.COM', 'NONE.NONE', '****.COM'
+                )
+                AND (CAN_CONTACT_FLAG = 'Y' OR CAN_CONTACT_FLAG IS NULL)
+          ) eml ON std_data.PRIMARY_EMAIL_HASH_KEY = eml.EMAIL_HASH_KEY
+          WHERE spr.STATUS_CODE = 'ACTIVE'
+            AND std_data.SOURCE_SUB_TYPE = 'SBA_USER'
+      ) customer_base
+      INNER JOIN (
+          SELECT DISTINCT MSTR_CUST_NMB
+          FROM CAP.PRD_CONTR_DMV.D_CUST_FLAT_V
+          WHERE CUST_LVL = 'MASTER' AND SRC_SYS_CD IN ('08')
+            AND SRC_MSTR_CUST_STAT_CD = 'ACT' AND DO_NOT_MKT_IND = 'N'
+      ) cust_filter ON TRY_TO_NUMBER(TRIM(customer_base.BU_MSTR_CUST_NMB::VARCHAR))
+          = TRY_TO_NUMBER(TRIM(cust_filter.MSTR_CUST_NMB::VARCHAR))
+      INNER JOIN (
+          SELECT DISTINCT MSTR_CUST_NMB
+          FROM (
+              SELECT MSTR_CUST_NMB,
+                  TO_NUMBER(TO_CHAR(MIN(ORD_TMS), 'YYYYMM')) AS MIN_YEAR_MON
+              FROM CAP.PRD_CONTR_DMV.F_SHIP_LN_V
+              WHERE ORD_TMS >= '{txn_start_date}'
+                AND SRC_SYS_CD IN ('08') AND STD_FINL_FILTER_IND = 'N'
+                AND TRN_TYP_CD = 'SALE' AND TOT_SLS_AMT > '0.01'
+                AND UPPER(PRMRY_PDT_CAT_DSCR) NOT IN ('PROMO')
+                AND PRMRY_PDT_CAT_DSCR ILIKE '{product_category}'
+              GROUP BY MSTR_CUST_NMB
+          ) txn_agg
+          WHERE MIN_YEAR_MON >= '{min_txn_start_yearmonth}'
+      ) RC ON TRY_TO_NUMBER(TRIM(customer_base.BU_MSTR_CUST_NMB::VARCHAR))
+          = TRY_TO_NUMBER(TRIM(RC.MSTR_CUST_NMB::VARCHAR))
+      WHERE customer_base.BU_MSTR_CUST_NMB IS NOT NULL
+
+  # Channel base queries + email resolution
+  sa:
+    base_query: |
+      WITH params AS (
+          SELECT
+              {start_dt} AS start_dt,
+              {end_dt} AS end_dt,
+              UPPER(TRIM('{grain}')) AS grain,
+              UPPER(TRIM('{p_primary_category}')) AS p_primary_category,
+              UPPER(TRIM('{p_division}')) AS p_division,
+              UPPER(TRIM('{p_brand}')) AS p_brand,
+              UPPER(TRIM('{p_unified_vendor_name}')) AS p_unified_vendor_name,
+              UPPER(TRIM('{p_dept}')) AS p_dept,
+              UPPER(TRIM('{p_class}')) AS p_class,
+              TRIM('{p_class_num}') AS p_class_num
+      ){sa_extra_ctes}
+      , base_data AS (
+          SELECT txn.MSTR_CUST_NMB AS CUSTOMER_ID, txn.ORD_TMS AS TRANSACTION_DATE
+          FROM CAP.PRD_CONTR_DMV.F_SHIP_LN_ALL_V txn
+          CROSS JOIN params p
+          {sa_joins}
+          WHERE txn.SRC_SYS_CD IN ('08', '16')
+            AND txn.STD_FINL_FILTER_IND = 'N'
+            AND txn.TRN_TYP_CD = 'SALE'
+            AND UPPER(COALESCE(txn.PRMRY_PDT_CAT_DSCR, '')) <> 'PROMO'
+            AND COALESCE(txn.MSTR_CUST_NM, '') NOT ILIKE '%\\_ZZZ%' ESCAPE '\\'
+            AND txn.MSTR_CUST_NMB IS NOT NULL
+            AND txn.ORD_TMS >= p.start_dt
+            AND txn.ORD_TMS < DATEADD(DAY, 1, p.end_dt)
+            AND (p.p_primary_category = 'ALL' OR UPPER(COALESCE(txn.PRMRY_PDT_CAT_DSCR, 'Unknown')) IN (
+                SELECT TRIM(VALUE::STRING) FROM TABLE(SPLIT_TO_TABLE(p.p_primary_category, '|'))))
+            {division_filter}
+            {brand_filter}
+            {vendor_filter}
+            {dept_filter}
+            {class_filter}
+            {sku_filter}
+            {vendor_exclude_filter}
+            {date_filter}
+      )
+      SELECT CUSTOMER_ID, TRANSACTION_DATE FROM base_data WHERE CUSTOMER_ID IS NOT NULL
+
+    email_mapping: |
+      WITH filtered_customers AS (
+          SELECT DISTINCT CUSTOMER_ID FROM ({customer_selection}) cs
+      ),
+      resolved_emails AS (
+          SELECT DISTINCT
+              TRY_TO_NUMBER(TRIM(ci.CUSTOMER_ID::VARCHAR)) AS CUSTOMER_ID,
+              LOWER(eml.EMAIL_ADDRESS) AS EMAIL
+          FROM filtered_customers ci
+          INNER JOIN (
+              SELECT
+                  CASE
+                      WHEN std_data.SOURCE_SUB_TYPE = 'SBA_USER'
+                          THEN TO_CHAR(TRY_TO_NUMBER(SPLIT_PART(xref.source_id, '-', -2)))
+                      WHEN std_data.SOURCE_SUB_TYPE = 'SF_CONTACT'
+                          THEN (
+                              SELECT MIN(CUSTOMER_NUMBER)
+                              FROM EDH.CUSTOMER.sf_account_source
+                              WHERE SOURCE_ID = std_data.SOURCE_ID
+                                AND CUSTOMER_STATUS = 'ACT'
+                                AND IS_TEST = 'N'
+                                AND SOURCE_STATUS = 'ACTIVE'
+                          )
+                  END AS MSTR_CUST_NMB,
+                  eml.EMAIL_ADDRESS
+              FROM EDH.CUSTOMER.site_person_relation_v spr
+              INNER JOIN EDH.CUSTOMER.source_to_golden_xref_v xref
+                  ON xref.person_id = spr.PERSON_ID
+              INNER JOIN (
+                  SELECT * FROM EDH.CUSTOMER.standardized_data_v
+                  WHERE PRIMARY_EMAIL IS NOT NULL
+                    AND SOURCE_SUB_TYPE IN ('SBA_USER', 'SF_CONTACT')
+                    AND ROW_STATUS_CODE = 'ACTIVE'
+              ) std_data
+                  ON xref.source_id = std_data.SOURCE_ID
+                  AND xref.source_type_code = std_data.SOURCE_SUB_TYPE
+              INNER JOIN (
+                  SELECT * FROM EDH.CUSTOMER.contact_email_v
+                  WHERE VALID_IND = 'Y' AND DOMAIN_VALID_IND = 'Y'
+                    AND ROW_STATUS_CODE = 'ACTIVE'
+                    AND EMAIL_DOMAIN NOT ILIKE '%staples%'
+                    AND NVL(HARD_BOUNCE_COUNT, 0) = 0
+                    AND DELIVERABLE_IND = 'Y'
+                    AND VALIDATION_RESULT NOT IN ('INVALID_FORMAT', 'INVALID_EMAIL')
+                    AND (CAN_CONTACT_FLAG = 'Y' OR CAN_CONTACT_FLAG IS NULL)
+              ) eml ON std_data.PRIMARY_EMAIL_HASH_KEY = eml.EMAIL_HASH_KEY
+              WHERE spr.STATUS_CODE = 'ACTIVE'
+          ) eml ON TRY_TO_NUMBER(TRIM(ci.CUSTOMER_ID::VARCHAR))
+              = TRY_TO_NUMBER(TRIM(eml.MSTR_CUST_NMB::VARCHAR))
+          WHERE eml.MSTR_CUST_NMB IS NOT NULL AND eml.EMAIL_ADDRESS IS NOT NULL
+      ),
+      capped_emails AS (
+          -- Cap fan-out: keep at most N emails per customer ID
+          SELECT CUSTOMER_ID, EMAIL
+          FROM resolved_emails
+          QUALIFY ROW_NUMBER() OVER (PARTITION BY CUSTOMER_ID ORDER BY EMAIL) <= {max_emails_per_customer}
+      )
+      SELECT DISTINCT CUSTOMER_ID, EMAIL FROM capped_emails WHERE EMAIL IS NOT NULL
+
+  dotcom:
+    base_query: |
+      WITH params AS (
+          SELECT
+              {start_dt} AS start_dt,
+              {end_dt} AS end_dt,
+              UPPER(TRIM('{grain}')) AS grain,
+              UPPER(TRIM('{p_primary_category}')) AS p_primary_category,
+              UPPER(TRIM('{p_division}')) AS p_division,
+              UPPER(TRIM('{p_brand}')) AS p_brand,
+              UPPER(TRIM('{p_unified_vendor_name}')) AS p_unified_vendor_name,
+              UPPER(TRIM('{p_dept}')) AS p_dept,
+              UPPER(TRIM('{p_class}')) AS p_class,
+              TRIM('{p_class_num}') AS p_class_num
+      ),
+      pyramid_dedup AS (
+          SELECT sku, brand_name, unified_brand_name, unified_vendor_name
+          FROM (
+              SELECT sku, brand_name, unified_brand_name, unified_vendor_name,
+                  ROW_NUMBER() OVER (
+                      PARTITION BY sku
+                      ORDER BY unified_brand_name, unified_vendor_name, brand_name
+                  ) AS rn
+              FROM CAP.PRD_USD_OPV.PYRAMID_PDT_CORE_V
+              WHERE sku IS NOT NULL
+                AND sku NOT LIKE '%[A-Z0-9]%'
+                AND supplier IN ('Wholesaler-US', 'Staples', 'Wholesaler-IM')
+                AND NOT vendor_name_ret ILIKE '%Essendant%'
+                AND unified_vendor_name IS NOT NULL
+          ) WHERE rn = 1
+      ),
+      base_data AS (
+          SELECT txn.PRIMARY_PERSON_ID::VARCHAR AS CUSTOMER_ID,
+              txn.SALES_VISIT_DATE AS TRANSACTION_DATE,
+              txn.VISIT_TYPE_CODE AS VISIT_TYPE_CODE
+          FROM CAP.PRD_MKTG_BIV.SVL_CPN_ALLOC_SUMMARY txn
+          CROSS JOIN params p
+          INNER JOIN CAP.PRD_MKTG_BIV.ITEM itm ON txn.ITEM_ID = itm.ITEM_ID
+          LEFT JOIN pyramid_dedup pyr
+              ON pyr.SKU = TRIM(COALESCE(txn.SKU_NUM, itm.SKU_NUM)::VARCHAR)
+          {sku_master_join}
+          WHERE txn.SRW_ACCOUNT_NUM <> '4919833949'
+            AND txn.PRIMARY_PERSON_ID IS NOT NULL
+            AND txn.PRIMARY_PERSON_ID > 0
+            AND txn.SALES_VISIT_DATE >= p.start_dt
+            AND txn.SALES_VISIT_DATE < DATEADD(DAY, 1, p.end_dt)
+            {visit_type_filter}
+            AND (p.p_primary_category = 'ALL' OR ARRAY_CONTAINS(
+                UPPER(COALESCE(itm.PRODUCT_GROUP_NAME, 'Unknown'))::VARIANT, SPLIT(p.p_primary_category, '|')))
+            AND (p.p_division = 'ALL' OR ARRAY_CONTAINS(
+                UPPER(COALESCE(itm.DIVISION_DESC, 'Unknown'))::VARIANT, SPLIT(p.p_division, '|')))
+            AND (p.p_brand = 'ALL' OR ARRAY_CONTAINS(
+                UPPER(COALESCE(pyr.UNIFIED_BRAND_NAME, pyr.BRAND_NAME, 'Unknown'))::VARIANT, SPLIT(p.p_brand, '|')))
+            AND (p.p_unified_vendor_name = 'ALL' OR ARRAY_CONTAINS(
+                UPPER(COALESCE(pyr.UNIFIED_VENDOR_NAME, 'Unknown'))::VARIANT, SPLIT(p.p_unified_vendor_name, '|')))
+            AND (p.p_dept = 'ALL' OR ARRAY_CONTAINS(
+                UPPER(COALESCE(itm.DEPARTMENT_DESC, 'Unknown'))::VARIANT, SPLIT(p.p_dept, '|')))
+            {class_filter}
+            {sku_filter}
+            {vendor_exclude_filter}
+            {date_filter}
+      )
+      SELECT CUSTOMER_ID, TRANSACTION_DATE FROM base_data WHERE CUSTOMER_ID IS NOT NULL
+
+    email_mapping: |
+      WITH filtered_customers AS (
+          SELECT DISTINCT CUSTOMER_ID FROM ({customer_selection}) cs
+      ),
+      resolved_emails AS (
+          SELECT DISTINCT
+              ci.CUSTOMER_ID,
+              LOWER(pp.email_address) AS EMAIL
+          FROM filtered_customers ci
+          INNER JOIN CAP.PRD_MKTG_BIV.PERSON_PROFILE pp
+              ON ci.CUSTOMER_ID = pp.person_id::VARCHAR
+          WHERE pp.email_address IS NOT NULL
+            AND pp.email_address NOT ILIKE '%@staples.%'
+            AND pp.email_address NOT ILIKE '%staples.com%'
+      )
+      SELECT DISTINCT CUSTOMER_ID, EMAIL FROM resolved_emails WHERE EMAIL IS NOT NULL
