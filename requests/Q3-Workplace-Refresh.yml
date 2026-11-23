@@ -5,6 +5,7 @@ custom_audience:
     vertical_market:
       requests:
         - name: Q3-Workplace-Refresh
+          buyer_strategy: active
           filters:
             industry:
               value: Education, Technology
