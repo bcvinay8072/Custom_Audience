@@ -7,7 +7,7 @@ custom_audience:
         - name: Q3-Workplace-Refresh
           lapsed_window:
             inner_months: 6
-            outer_months: 12
+            outer_months: 24
           filters:
             dept_id:
               value: 12,13
