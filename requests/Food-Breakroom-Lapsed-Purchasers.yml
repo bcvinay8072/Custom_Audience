@@ -1,0 +1,25 @@
+custom_audience:
+  HANDLER: snowflake
+  OUTPUT_PATH: /mnt/staplesmedia/snowflake/output/Custom_Audience_Automation
+  audience_requests:
+    lapsed:
+      requests:
+        - name: Food-Breakroom-Lapsed-Purchasers
+          buyer_strategy: vertical_market
+          lapsed_window:
+            inner_months: 3
+            outer_months: 24
+          filters:
+            dept_id:
+              value: '50'
+          params:
+            lookback_months: 24
+            max_emails: 999
+          flags:
+            active: 'Y'
+            automatic_refresh: 'N'
+            onetime: 'Y'
+          file_name:
+            vendor: CUSTOM
+            brand: CUSTOM
+            tactic: CUSTOM
