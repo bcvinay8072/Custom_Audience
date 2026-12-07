@@ -1,0 +1,18 @@
+custom_audience:
+  HANDLER: snowflake
+  OUTPUT_PATH: /mnt/staplesmedia/snowflake/output/Custom_Audience_Automation
+  audience_requests:
+    new_and_young:
+      requests:
+        - name: New-And-Young-JanSan-Shoppers
+          buyer_strategy: vertical_market
+          filters:
+            product_category:
+              value: JanSan and Facility Supplies
+          params:
+            lookback_months: 24
+            max_emails: 999
+          file_name:
+            vendor: CUSTOM
+            brand: CUSTOM
+            tactic: CUSTOM
