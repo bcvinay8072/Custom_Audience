@@ -6,9 +6,6 @@ custom_audience:
       requests:
         - name: New-And-Young-JanSan-Shoppers
           buyer_strategy: vertical_market
-          filters:
-            product_category:
-              value: JanSan and Facility Supplies
           params:
             lookback_months: 24
             max_emails: 999
