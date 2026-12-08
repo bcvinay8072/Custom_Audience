@@ -30,7 +30,7 @@ const INITIAL_MESSAGES: Message[] = [
   {
     role: 'user',
     content:
-      'Build an audience for Q3 Workplace Refresh targeting US Education and Tech companies with 51-200 employees and $2,500 min spend',
+      'All past purchasers of DYMO label printers and label makers in the last 24 months',
   },
   {
     role: 'assistant',

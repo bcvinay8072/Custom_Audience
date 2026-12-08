@@ -1,187 +1,281 @@
 import { FilterOption, AudienceType, Channel, RefreshFrequency } from '../types/audience';
 
 export const FILTER_OPTIONS: FilterOption[] = [
-  // Product filters
-  { 
-    key: 'product_category', 
-    label: 'Product Category', 
-    category: 'Product', 
-    inputType: 'text', 
+  // Common Filters
+  {
+    id: 'product_category',
+    key: 'product_category',
+    label: 'Product Category',
+    category: 'Filters',
+    inputType: 'text',
     placeholder: 'e.g. JanSan and Facility Supplies, Breakroom',
-    helperText: 'Primary product category taxonomy'
+    helperText: 'Target shoppers of a broad product category',
+    description:
+      'Includes customers who bought items from a general product category like Breakroom or Facility Supplies.',
+    example: 'JanSan and Facility Supplies',
   },
-  { 
-    key: 'dept_id', 
-    label: 'Department ID', 
-    category: 'Product', 
-    inputType: 'text', 
+  {
+    id: 'dept_id',
+    key: 'dept_id',
+    label: 'Department ID',
+    category: 'Filters',
+    inputType: 'text',
     placeholder: 'e.g. 50, 51, 52, 70, 72',
-    helperText: 'Staples internal department ID'
+    helperText: 'Target shoppers by Staples department number',
+    description:
+      'Finds customers who purchased items belonging to specific Staples merchandise departments.',
+    example: '50 (Food & Breakroom) or 51 (Restroom)',
   },
-  { 
-    key: 'class', 
-    label: 'Class (Numeric)', 
-    category: 'Product', 
-    inputType: 'text', 
+  {
+    id: 'class',
+    key: 'class',
+    label: 'Class (Numeric)',
+    category: 'Filters',
+    inputType: 'text',
     placeholder: 'e.g. 516 or 557, 567, 586',
-    helperText: 'Product classification codes'
+    helperText: 'Target shoppers by numeric product class codes',
+    description:
+      'Matches customers buying specific product sub-categories using one or more class numbers.',
+    example: '516 (Facial Tissue) or 557, 567, 586 (Towels & Wipers)',
   },
-  { 
-    key: 'sku', 
-    label: 'SKU List', 
-    category: 'Product', 
-    inputType: 'textarea', 
-    placeholder: 'Comma-separated SKUs (e.g. 24503592, 24505740) or upload file',
-    helperText: 'Specific qualifying product SKUs'
+  {
+    id: 'sku',
+    key: 'sku',
+    label: 'SKU List',
+    category: 'Filters',
+    inputType: 'textarea',
+    mode: 'inline',
+    placeholder: 'Comma-separated SKUs (e.g. 24503592, 24505740)',
+    helperText: 'Enter one or more specific item SKUs',
+    description:
+      'Targets customers who bought the exact product SKU numbers you type or paste here.',
+    example: '24503592, 24505740, LEX50M7040',
   },
-  { 
-    key: 'brand', 
-    label: 'Brand', 
-    category: 'Product', 
-    inputType: 'text', 
-    placeholder: 'e.g. Kleenex, Lysol, Canon, HP',
-    helperText: 'Brand name'
+  {
+    id: 'sku_file',
+    key: 'sku',
+    label: 'SKU List (File Upload)',
+    category: 'Filters',
+    inputType: 'file',
+    mode: 'file',
+    placeholder: 'Upload a .csv, .txt, or .xlsx file of SKUs',
+    helperText: 'Upload a file containing target product SKUs',
+    description:
+      'Lets you upload a spreadsheet or text file with a large list of SKUs instead of typing them one by one.',
+    example: 'Upload a CSV or TXT file with one SKU per line (e.g. 24503592)',
   },
-  { 
-    key: 'eco_id', 
-    label: 'Eco ID Certified', 
-    category: 'Product', 
+  {
+    id: 'master_customer_num',
+    key: 'master_customer_num',
+    label: 'Master Customer Numbers',
+    category: 'Filters',
+    inputType: 'textarea',
+    mode: 'inline',
+    placeholder: 'Comma-separated IDs (e.g. 1621279, 70104006)',
+    helperText: 'Enter specific business customer account numbers',
+    description:
+      'Reaches contacts at the exact business customer accounts you list here.',
+    example: '1621279, 70104006, 1058247',
+  },
+  {
+    id: 'master_customer_num_file',
+    key: 'master_customer_num',
+    label: 'Master Customer Numbers (File Upload)',
+    category: 'Filters',
+    inputType: 'file',
+    mode: 'file',
+    placeholder: 'Upload a .csv, .txt, or .xlsx file of account numbers',
+    helperText: 'Upload a file containing business account numbers',
+    description:
+      'Lets you upload a spreadsheet or text file containing a list of business customer account numbers.',
+    example: 'Upload a CSV or TXT file with one account ID per line (e.g. 1621279)',
+  },
+  {
+    id: 'brand',
+    key: 'brand',
+    label: 'Brand',
+    category: 'Filters',
+    inputType: 'multi-select',
+    placeholder: 'Select one or more brands...',
+    helperText: 'Select product brand names to include',
+    description:
+      'Includes customers who purchased products from any of the selected brands.',
+    example: 'Check Kleenex, Lysol, or Canon from the checklist',
+  },
+  {
+    id: 'vendor',
+    key: 'vendor',
+    label: 'Vendor',
+    category: 'Filters',
+    inputType: 'text',
+    placeholder: 'e.g. PROCTER & GAMBLE DISTRIBUTING LLC',
+    helperText: 'Filter by product supplier or manufacturer',
+    description:
+      'Targets customers who bought products supplied by a specific vendor or manufacturer.',
+    example: 'PROCTER & GAMBLE DISTRIBUTING LLC',
+  },
+  {
+    id: 'eco_id',
+    key: 'eco_id',
+    label: 'Eco-Certified Products',
+    category: 'Filters',
     inputType: 'toggle',
-    helperText: 'Filter for Eco ID indicator (ECO_ID_IND = Y)'
+    helperText: 'Only include eco-friendly / sustainable products',
+    description:
+      'Focuses your audience on customers who buy environmentally certified products.',
+    example: 'Set to Enabled (Y) to include only Eco-certified items',
+  },
+  {
+    id: 'class_nums_pipe',
+    key: 'class_nums_pipe',
+    label: 'Combined Class Numbers',
+    category: 'Filters',
+    inputType: 'text',
+    placeholder: 'e.g. 759 or 993|210|370',
+    helperText: 'Combine multiple class numbers into one group',
+    description:
+      'Used when targeting buyers of either a set of product classes or departments together.',
+    example: '759 or 993|210|370',
+  },
+  {
+    id: 'dept_ids_pipe',
+    key: 'dept_ids_pipe',
+    label: 'Combined Department IDs',
+    category: 'Filters',
+    inputType: 'text',
+    placeholder: 'e.g. 90,97,99',
+    helperText: 'Combine multiple department IDs into one group',
+    description:
+      'Pairs with Combined Class Numbers to include buyers from any of the listed departments.',
+    example: '90, 97, 99',
   },
 
-  // Customer filters
-  { 
-    key: 'master_customer_num', 
-    label: 'Master Customer Numbers', 
-    category: 'Customer', 
-    inputType: 'textarea', 
-    placeholder: 'Enter comma-separated IDs (e.g. 1621279, 70104006)',
-    helperText: 'Direct master customer account numbers'
+  // Business Profile (Industry Classification & Vertical Market grouped together)
+  {
+    id: 'industry',
+    key: 'industry',
+    label: 'Industry Classification',
+    category: 'Business Profile',
+    inputType: 'text',
+    placeholder: 'e.g. CONSUMER, FINANCIAL NON BANKING',
+    helperText: 'Broad industry classification for business accounts',
+    description:
+      'Narrows your audience to organizations within a high-level industry classification.',
+    example: 'CONSUMER or FINANCIAL NON BANKING',
   },
-  { 
-    key: 'vertical_market', 
-    label: 'Vertical Market', 
-    category: 'Customer', 
-    inputType: 'multi-select', 
+  {
+    id: 'vertical_market',
+    key: 'vertical_market',
+    label: 'Vertical Market',
+    category: 'Business Profile',
+    inputType: 'multi-select',
     placeholder: 'Select one or more vertical markets',
-    helperText: 'ULTMT_CMPY_VERTICAL_MKT_DSCR from firmographics'
-  },
-  { 
-    key: 'industry', 
-    label: 'Industry Classification', 
-    category: 'Customer', 
-    inputType: 'text', 
-    placeholder: 'e.g. FINANCIAL NON BANKING, CONSUMER',
-    helperText: 'SPLS_INDUS_NM classification'
+    helperText: 'Specific type of business or institution (e.g. Hospitals, Schools)',
+    description:
+      'Targets companies by their vertical market, such as healthcare facilities, schools, or restaurants.',
+    example: 'Select Hospitals, Manufacturing, or Lodging and Restaurants',
   },
 
   // Exclusions
-  { 
-    key: 'brand_exclude', 
-    label: 'Exclude Brands', 
-    category: 'Exclusions', 
-    inputType: 'text', 
-    placeholder: 'e.g. Sharpie, Expo, Papermate',
-    helperText: 'Drop specific brand transactions'
+  {
+    id: 'brand_exclude',
+    key: 'brand_exclude',
+    label: 'Exclude Brands',
+    category: 'Exclusions',
+    inputType: 'multi-select',
+    placeholder: 'Select brands to exclude...',
+    helperText: 'Leave out purchases of selected brands',
+    description:
+      'Ignores purchases from these brands when deciding who qualifies for the audience.',
+    example: 'Check Sharpie, Expo, Papermate from the checklist',
   },
-  { 
-    key: 'vendor', 
-    label: 'Vendor (Unified)', 
-    category: 'Product', 
-    inputType: 'text', 
-    placeholder: 'e.g. PROCTER & GAMBLE DISTRIBUTING LLC',
-    helperText: 'Unified vendor entity name'
-  },
-  { 
-    key: 'vendor_exclude', 
-    label: 'Vendor Exclusion (Conquest)', 
-    category: 'Exclusions', 
-    inputType: 'text', 
-    placeholder: 'e.g. KIMBERLY CLARK PROFESSIONAL, RECKITT BENCKISER, LLC',
-    helperText: 'Exclude customers who purchased this vendor within window'
+  {
+    id: 'vendor_exclude',
+    key: 'vendor_exclude',
+    label: 'Exclude Vendor (Non-Buyers)',
+    category: 'Exclusions',
+    inputType: 'text',
+    placeholder: 'e.g. KIMBERLY CLARK PROFESSIONAL',
+    helperText: 'Exclude customers who bought from this vendor',
+    description:
+      'Great for conquest campaigns — removes anyone who already purchased from the specified vendor during the timeframe.',
+    example: 'KIMBERLY CLARK PROFESSIONAL',
   },
 
-  // Decision Authority
-  { 
-    key: 'decision_maker', 
-    label: 'Require Decision Maker Contact', 
-    category: 'Decision Authority', 
+  // Decision Makers
+  {
+    id: 'decision_maker',
+    key: 'decision_maker',
+    label: 'Decision Makers Only',
+    category: 'Decision Makers',
     inputType: 'toggle',
-    helperText: 'Requires an identified purchasing decision maker'
+    helperText: 'Focus on contacts with purchasing authority',
+    description:
+      'Limits contacts to people identified as key purchasing decision makers at each company.',
+    example: 'Set to Enabled (Y) to reach purchasing decision makers',
   },
-  { 
-    key: 'decision_maker_titles', 
-    label: 'Decision Maker Titles', 
-    category: 'Decision Authority', 
-    inputType: 'textarea', 
-    placeholder: 'e.g. FACILITY MANAGER, DIRECTOR OF OPERATIONS, PURCHASING',
-    helperText: 'Title pattern match (one per line or comma-separated)'
+  {
+    id: 'decision_maker_titles',
+    key: 'decision_maker_titles',
+    label: 'Job Titles',
+    category: 'Decision Makers',
+    inputType: 'textarea',
+    placeholder: 'e.g. Facility Manager, Director of Operations, Buyer',
+    helperText: 'Match contacts by job title (one per line)',
+    description:
+      'Targets contacts whose job title matches any of the titles you list here.',
+    example: 'Facility Manager, Operations Director, Purchasing Manager',
   },
-  { 
-    key: 'decision_maker_areas', 
-    label: 'Decision Maker Areas of Influence', 
-    category: 'Decision Authority', 
-    inputType: 'multi-select', 
+  {
+    id: 'decision_maker_areas',
+    key: 'decision_maker_areas',
+    label: 'Purchasing Areas',
+    category: 'Decision Makers',
+    inputType: 'multi-select',
     options: ['Facilities', 'Safety', 'OP', 'Furniture', 'Breakroom', 'Technology'],
-    helperText: 'Purchasing responsibility domain'
+    helperText: 'Areas the contact is responsible for buying',
+    description:
+      'Targets contacts who oversee purchasing in specific workplace categories like Facilities or Safety.',
+    example: 'Select Facilities and Safety',
   },
-
-  // Pipe separated special fields
-  {
-    key: 'class_nums_pipe',
-    label: 'Class Numbers (Union)',
-    category: 'Product',
-    inputType: 'text',
-    placeholder: 'e.g. 759 or 993|210|370',
-    helperText: 'Pipe-separated classes for lapsed union strategy'
-  },
-  {
-    key: 'dept_ids_pipe',
-    label: 'Department IDs (Union)',
-    category: 'Product',
-    inputType: 'text',
-    placeholder: 'e.g. 90|97|99',
-    helperText: 'Pipe-separated departments for lapsed union strategy'
-  }
 ];
 
 export const AUDIENCE_TYPE_INFO: { type: AudienceType; label: string; description: string; defaultChannel: Channel }[] = [
-  { 
-    type: 'new_and_young', 
-    label: 'New & Young Buyers', 
+  {
+    type: 'new_and_young',
+    label: 'New & Young Buyers',
     description: 'First-time buyers of a product category within a rolling lookback window',
-    defaultChannel: 'SA'
+    defaultChannel: 'SA',
   },
-  { 
-    type: 'lapsed', 
-    label: 'Lapsed Purchasers', 
+  {
+    type: 'lapsed',
+    label: 'Lapsed Purchasers',
     description: 'Customers with historical purchases in an outer window but no recent purchase in an inner window',
-    defaultChannel: 'SA'
+    defaultChannel: 'SA',
   },
-  { 
-    type: 'active_purchasers', 
-    label: 'Active Purchasers', 
+  {
+    type: 'active_purchasers',
+    label: 'Active Purchasers',
     description: 'Customers who bought qualifying products within the lookback window',
-    defaultChannel: 'BOTH'
+    defaultChannel: 'BOTH',
   },
-  { 
-    type: 'master_customer', 
-    label: 'Master Customer List', 
+  {
+    type: 'master_customer',
+    label: 'Master Customer List',
     description: 'Explicit list of master customer account numbers resolved to hashed emails',
-    defaultChannel: 'SA'
+    defaultChannel: 'SA',
   },
-  { 
-    type: 'vertical_market', 
-    label: 'Vertical Market Firmographics', 
+  {
+    type: 'vertical_market',
+    label: 'Vertical Market Firmographics',
     description: 'Target accounts by industry vertical with optional vendor purchase or decision maker filters',
-    defaultChannel: 'SA'
+    defaultChannel: 'SA',
   },
-  { 
-    type: 'eol', 
-    label: 'End of Life (EOL)', 
+  {
+    type: 'eol',
+    label: 'End of Life (EOL)',
     description: 'Staples.com buyers of discontinued or end-of-life SKUs',
-    defaultChannel: 'DOTCOM'
+    defaultChannel: 'DOTCOM',
   },
 ];
 
@@ -222,6 +316,52 @@ export const VERTICAL_MARKET_OPTIONS = [
   'FINANCIAL NON BANKING',
 ];
 
+export const BRAND_OPTIONS: string[] = [
+  '3M',
+  'Avery',
+  'Bounty',
+  'Brother',
+  'Canon',
+  'Cascade',
+  'Clorox',
+  'Command',
+  'Cottonelle',
+  'Dawn',
+  'Dell',
+  'DYMO',
+  'Epson',
+  'Expo',
+  'Febreze',
+  'Fellowes',
+  'Folgers',
+  'Glad',
+  'HP',
+  'Keurig',
+  'Kleenex',
+  'Lexmark',
+  'Logitech',
+  'Lysol',
+  'Microsoft',
+  'Mr. Clean',
+  'Nespresso',
+  'Papermate',
+  'Pledge',
+  'Poly',
+  'Post-it',
+  'Purell',
+  'Samsung',
+  'Scotch',
+  'Scott',
+  'Sharpie',
+  'Staples',
+  'Swiffer',
+  'Tide',
+  'TRU RED',
+  'Viva',
+  'Windex',
+  'Xerox',
+];
+
 export const REFRESH_FREQUENCY_OPTIONS: { value: RefreshFrequency; label: string }[] = [
   { value: 'daily', label: 'Daily' },
   { value: 'weekly', label: 'Weekly' },
@@ -230,4 +370,3 @@ export const REFRESH_FREQUENCY_OPTIONS: { value: RefreshFrequency; label: string
   { value: 'quarterly', label: 'Quarterly' },
   { value: 'yearly', label: 'Yearly' },
 ];
-

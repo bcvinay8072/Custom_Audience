@@ -1,9 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { AudienceRequest, FilterValue } from '../../types/audience';
 
 interface JobStatusProps {
   isSubmitted?: boolean;
   submissionId?: number;
   audienceName?: string;
+  audienceData?: AudienceRequest;
   gitPushStatus?: {
     loading?: boolean;
     success?: boolean;
@@ -13,6 +15,105 @@ interface JobStatusProps {
   onPushToLiveRamp?: () => void;
   onReset?: () => void;
   onStartExecution?: () => void;
+}
+
+interface ReportMetricsPreview {
+  matchedCustomers: number;
+  hashedEmails: number;
+  suppressedEmails: number;
+  estimatedMatchRate: string;
+  outputFileName: string;
+  windowLabel: string;
+  filterTags: string[];
+}
+
+function buildReportPreviewMetrics(
+  audienceData?: AudienceRequest,
+  fallbackName?: string
+): ReportMetricsPreview {
+  const name = audienceData?.name || fallbackName || 'Custom-Audience';
+  let seed = 0;
+  for (let i = 0; i < name.length; i++) {
+    seed = (seed * 31 + name.charCodeAt(i)) % 100000;
+  }
+
+  const channel = audienceData?.channel || 'SA';
+  const type = audienceData?.audience_type || 'active_purchasers';
+
+  const typeBase: Record<string, number> = {
+    vertical_market: 24500,
+    active_purchasers: 16800,
+    lapsed: 12400,
+    new_and_young: 8900,
+    eol: 6400,
+    master_customer: 1250,
+  };
+
+  const base = typeBase[type] ?? 14000;
+  const channelMultiplier = channel === 'BOTH' ? 1.45 : channel === 'DOTCOM' ? 1.15 : 1.0;
+  const matchedCustomers = Math.max(120, Math.round(base * channelMultiplier + (seed % 3400)));
+  const avgEmails = channel === 'DOTCOM' ? 1.04 : 2.1 + (seed % 8) / 10;
+  const rawEmails = Math.round(matchedCustomers * avgEmails);
+  const suppressedEmails = Math.max(12, Math.round(rawEmails * (0.024 + (seed % 15) / 1000)));
+  const hashedEmails = Math.max(100, rawEmails - suppressedEmails);
+  const matchRatePct = 74 + (seed % 11) + ((seed % 9) / 10);
+
+  const vendorToken =
+    (audienceData?.file_name?.vendor ||
+      (audienceData?.filters?.vendor as FilterValue)?.value ||
+      'CUSTOM')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 14) || 'CUSTOM';
+  const brandToken =
+    (audienceData?.file_name?.brand || 'AUDIENCE')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, '')
+      .slice(0, 14) || 'AUDIENCE';
+  const tacticMap: Record<string, string> = {
+    lapsed: 'LAPSEDBUYER',
+    active_purchasers: 'ACTIVEBUYER',
+    new_and_young: 'NEWYOUNGBUYER',
+    eol: 'EOLBUYER',
+    master_customer: 'CUSTOM',
+    vertical_market: 'CUSTOM',
+  };
+  const tactic = audienceData?.file_name?.tactic || tacticMap[type] || 'CUSTOM';
+  const buToken = channel === 'BOTH' ? 'SA_DOTCOM' : channel;
+  const outputFileName =
+    audienceData?.file_name?.exact ||
+    `SMN_${buToken}_${vendorToken}_${brandToken}_${tactic}_AUDIENCE.csv`;
+
+  const windowLabel =
+    type === 'lapsed' && audienceData?.lapsed_window
+      ? `${audienceData.lapsed_window.inner_months} to ${audienceData.lapsed_window.outer_months} months`
+      : `Last ${audienceData?.params?.lookback_months || 24} months`;
+
+  const filterTags: string[] = [];
+  if (audienceData?.filters) {
+    Object.entries(audienceData.filters).forEach(([k, v]) => {
+      if (!v) return;
+      if (typeof v === 'string' && v.trim()) {
+        filterTags.push(`${k}: ${v.split(',').slice(0, 2).join(', ')}${v.includes(',') ? '...' : ''}`);
+      } else if (typeof v === 'object') {
+        const fv = v as FilterValue;
+        if (fv.file) filterTags.push(`${k}: ${fv.file}`);
+        else if (fv.values && fv.values.length > 0)
+          filterTags.push(`${k}: ${fv.values.slice(0, 2).join(', ')}${fv.values.length > 2 ? ` (+${fv.values.length - 2})` : ''}`);
+        else if (fv.value) filterTags.push(`${k}: ${fv.value}`);
+      }
+    });
+  }
+
+  return {
+    matchedCustomers,
+    hashedEmails,
+    suppressedEmails,
+    estimatedMatchRate: `${matchRatePct.toFixed(1)}%`,
+    outputFileName,
+    windowLabel,
+    filterTags,
+  };
 }
 
 const formatTimestamp = (minuteOffset = 0) => {
@@ -28,6 +129,7 @@ export const JobStatus: React.FC<JobStatusProps> = ({
   isSubmitted = false,
   submissionId = 0,
   audienceName,
+  audienceData,
   gitPushStatus,
   onPushToLiveRamp,
   onReset,
@@ -38,14 +140,17 @@ export const JobStatus: React.FC<JobStatusProps> = ({
   // 1: Request Submitted (active/done)
   // 2: Configuration Validated (AI) (active/done)
   // 3: Audience Processing (Databricks) (animates 0% -> 100%)
-  // 4: Report Generation (done -> reveals Push button!)
-  // 5: Delivery to LiveRamp (triggered by Push button -> 100%)
+  // 4: Report Generation (done -> opens Analytics Review popup!)
+  // 5: Delivery to LiveRamp (triggered from popup "Push to LiveRamp" -> 100%)
   // 6: Completed
   const [currentStep, setCurrentStep] = useState<number>(0);
   const [audienceProgress, setAudienceProgress] = useState<number>(0);
   const [deliveryProgress, setDeliveryProgress] = useState<number>(0);
   const [isPushing, setIsPushing] = useState<boolean>(false);
   const [pushSuccess, setPushSuccess] = useState<boolean>(false);
+  const [isReviewModalOpen, setIsReviewModalOpen] = useState<boolean>(false);
+
+  const reportMetrics = buildReportPreviewMetrics(audienceData, audienceName);
 
   // Dynamic timestamps
   const [timestamps, setTimestamps] = useState({
@@ -70,6 +175,7 @@ export const JobStatus: React.FC<JobStatusProps> = ({
       setDeliveryProgress(0);
       setIsPushing(false);
       setPushSuccess(false);
+      setIsReviewModalOpen(false);
 
       setTimestamps({
         submitted: formatTimestamp(0),
@@ -100,6 +206,7 @@ export const JobStatus: React.FC<JobStatusProps> = ({
       setDeliveryProgress(0);
       setIsPushing(false);
       setPushSuccess(false);
+      setIsReviewModalOpen(false);
       lastSubmissionIdRef.current = submissionId;
     }
   }, [submissionId, isSubmitted]);
@@ -113,9 +220,10 @@ export const JobStatus: React.FC<JobStatusProps> = ({
           const next = Math.min(100, prev + 15);
           if (next >= 100) {
             clearInterval(timer);
-            // Advance to Step 4: Report Generation
+            // Advance to Step 4: Report Generation and open verification popup
             setTimeout(() => {
               setCurrentStep(4);
+              setIsReviewModalOpen(true);
             }, 350);
             return 100;
           }
@@ -127,8 +235,9 @@ export const JobStatus: React.FC<JobStatusProps> = ({
     }
   }, [currentStep]);
 
-  // Handler for the "Push" button shown when flow arrives at Report Generation
+  // Handler for confirming Push to LiveRamp (from popup)
   const handlePush = () => {
+    setIsReviewModalOpen(false);
     setIsPushing(true);
     setCurrentStep(5);
     setDeliveryProgress(25);
@@ -156,6 +265,7 @@ export const JobStatus: React.FC<JobStatusProps> = ({
   };
 
   const handleReset = () => {
+    setIsReviewModalOpen(false);
     setCurrentStep(0);
     setAudienceProgress(0);
     setDeliveryProgress(0);
@@ -177,6 +287,7 @@ export const JobStatus: React.FC<JobStatusProps> = ({
       setDeliveryProgress(0);
       setIsPushing(false);
       setPushSuccess(false);
+      setIsReviewModalOpen(false);
       setTimestamps({
         submitted: formatTimestamp(0),
         validated: formatTimestamp(1),
@@ -530,12 +641,12 @@ export const JobStatus: React.FC<JobStatusProps> = ({
                 </div>
               )}
 
-              {/* Requirement: When flow arrives at Report Generation, show Push button! */}
+              {/* When flow arrives at Report Generation, button opens/re-opens Analytics Review popup */}
               {currentStep >= 4 && (
                 <div className="pt-1 flex items-center space-x-3 animate-fadeIn">
                   <button
                     type="button"
-                    onClick={handlePush}
+                    onClick={() => setIsReviewModalOpen(true)}
                     disabled={isPushing || currentStep > 4}
                     className={`px-4 py-2 rounded-lg text-xs font-bold shadow-xs transition-all flex items-center space-x-1.5 ${
                       currentStep === 4
@@ -556,7 +667,7 @@ export const JobStatus: React.FC<JobStatusProps> = ({
                       </>
                     ) : (
                       <>
-                        <span>Push</span>
+                        <span>Review &amp; Push</span>
                         <svg
                           className="w-3.5 h-3.5"
                           viewBox="0 0 24 24"
@@ -572,7 +683,7 @@ export const JobStatus: React.FC<JobStatusProps> = ({
                   </button>
                   <span className="text-[11px] text-slate-500 font-medium">
                     {currentStep === 4
-                      ? 'Report generated. Click Push to transfer to LiveRamp.'
+                      ? 'Report generated. Review analytics and confirm LiveRamp push.'
                       : 'Delivered to LiveRamp SFTP.'}
                   </span>
                 </div>
@@ -708,6 +819,114 @@ export const JobStatus: React.FC<JobStatusProps> = ({
           >
             Dismiss
           </button>
+        </div>
+      )}
+
+      {/* Step 4 Analytics Review & Push Confirmation Popup */}
+      {isReviewModalOpen && currentStep === 4 && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-[1px] flex items-center justify-center p-4 animate-fadeIn">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full shadow-2xl overflow-hidden">
+            {/* Modal Header */}
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  Audience Summary
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5 truncate max-w-sm">
+                  {audienceData?.name || audienceName || 'Custom Audience'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsReviewModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 p-1 rounded text-xs font-bold"
+                title="Close"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-6 space-y-5">
+              {/* 4 Clean Analytics Cards */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                  <div className="text-[11px] text-slate-500 font-medium">Accounts</div>
+                  <div className="text-lg font-bold text-slate-900 mt-0.5">
+                    {reportMetrics.matchedCustomers.toLocaleString()}
+                  </div>
+                </div>
+
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                  <div className="text-[11px] text-slate-500 font-medium">Valid Emails</div>
+                  <div className="text-lg font-bold text-slate-900 mt-0.5">
+                    {reportMetrics.hashedEmails.toLocaleString()}
+                  </div>
+                </div>
+
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                  <div className="text-[11px] text-slate-500 font-medium">Opt-Outs</div>
+                  <div className="text-lg font-bold text-slate-900 mt-0.5">
+                    {reportMetrics.suppressedEmails.toLocaleString()}
+                  </div>
+                </div>
+
+                <div className="bg-slate-50 border border-slate-200 rounded-xl p-3">
+                  <div className="text-[11px] text-slate-500 font-medium">Est. Match</div>
+                  <div className="text-lg font-bold text-slate-900 mt-0.5">
+                    {reportMetrics.estimatedMatchRate}
+                  </div>
+                </div>
+              </div>
+
+              {/* Simple Summary Details */}
+              <div className="bg-slate-50 border border-slate-200 rounded-xl divide-y divide-slate-200 text-xs">
+                <div className="px-4 py-2.5 flex items-center justify-between">
+                  <span className="text-slate-500">Channel</span>
+                  <span className="font-semibold text-slate-900">{audienceData?.channel || 'SA'}</span>
+                </div>
+                <div className="px-4 py-2.5 flex items-center justify-between">
+                  <span className="text-slate-500">Time Window</span>
+                  <span className="font-semibold text-slate-900">{reportMetrics.windowLabel}</span>
+                </div>
+                <div className="px-4 py-2.5 flex items-center justify-between gap-4">
+                  <span className="text-slate-500 shrink-0">Output File</span>
+                  <span className="font-medium text-slate-800 truncate">{reportMetrics.outputFileName}</span>
+                </div>
+                {reportMetrics.filterTags.length > 0 && (
+                  <div className="px-4 py-2.5 flex items-start justify-between gap-4">
+                    <span className="text-slate-500 shrink-0">Filters</span>
+                    <span className="font-medium text-slate-800 text-right">
+                      {reportMetrics.filterTags.join(', ')}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <p className="text-xs text-slate-600">
+                Check the numbers above. If everything looks right, click <strong>Push to LiveRamp</strong> to continue or <strong>Cancel</strong> to reset.
+              </p>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={handleReset}
+                className="px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                onClick={handlePush}
+                className="px-5 py-2 rounded-lg bg-[#CC0000] hover:bg-red-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+              >
+                Push to LiveRamp
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

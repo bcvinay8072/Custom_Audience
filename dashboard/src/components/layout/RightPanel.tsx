@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { AudienceRequest } from '../../types/audience';
 import { JobStatus } from '../preview/JobStatus';
 import { Analytics } from '../preview/Analytics';
 import { HistoryPanel } from '../preview/HistoryPanel';
@@ -7,6 +8,7 @@ interface RightPanelProps {
   isSubmitted?: boolean;
   submissionId?: number;
   audienceName?: string;
+  audienceData?: AudienceRequest;
   currentNavTab?: string;
   gitPushStatus?: {
     loading?: boolean;
@@ -22,6 +24,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
   isSubmitted = false,
   submissionId = 0,
   audienceName,
+  audienceData,
   currentNavTab,
   gitPushStatus,
   onReset,
@@ -75,6 +78,7 @@ export const RightPanel: React.FC<RightPanelProps> = ({
           isSubmitted={isSubmitted}
           submissionId={submissionId}
           audienceName={audienceName}
+          audienceData={audienceData}
           gitPushStatus={gitPushStatus}
           onReset={onReset}
           onStartExecution={onStartExecution}

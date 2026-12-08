@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { AudienceRequest } from './types/audience';
+import { AudienceRequest, ThemeMode } from './types/audience';
 import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
 import { GuidedForm } from './components/builder/GuidedForm';
@@ -45,6 +45,38 @@ export const App: React.FC = () => {
   const [isJobSubmitted, setIsJobSubmitted] = useState<boolean>(false);
   const [submissionId, setSubmissionId] = useState<number>(0);
   const [gitPushStatus, setGitPushStatus] = useState<GitPushStatus | null>(null);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() => {
+    try {
+      const saved = localStorage.getItem('audience_portal_theme');
+      if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'system';
+  });
+
+  // Synchronize theme mode (System / Light / Dark) with html.dark class
+  useEffect(() => {
+    try {
+      localStorage.setItem('audience_portal_theme', themeMode);
+    } catch {
+      // ignore storage errors
+    }
+
+    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+    const applyTheme = () => {
+      const useDark = themeMode === 'dark' || (themeMode === 'system' && mediaQuery.matches);
+      document.documentElement.classList.toggle('dark', useDark);
+    };
+
+    applyTheme();
+    mediaQuery.addEventListener('change', applyTheme);
+    return () => mediaQuery.removeEventListener('change', applyTheme);
+  }, [themeMode]);
+
+  const handleCycleTheme = () => {
+    setThemeMode((prev) => (prev === 'system' ? 'light' : prev === 'light' ? 'dark' : 'system'));
+  };
 
   // Restore draft from localStorage if present (and not a greeting)
   useEffect(() => {
@@ -166,6 +198,8 @@ export const App: React.FC = () => {
         onNewAudience={handleNewAudience}
         onExportYaml={handleExportYaml}
         onContactSupport={() => setIsContactModalOpen(true)}
+        themeMode={themeMode}
+        onCycleTheme={handleCycleTheme}
       />
 
       {/* Main workspace container with Left Sidebar */}
@@ -297,12 +331,14 @@ export const App: React.FC = () => {
                   isSubmitted={isJobSubmitted}
                   submissionId={submissionId}
                   audienceName={audienceData.name}
+                  audienceData={audienceData}
                   currentNavTab={currentNavTab}
                   gitPushStatus={gitPushStatus}
                   onReset={() => {
                     setIsJobSubmitted(false);
                     setSubmissionId(0);
                     setGitPushStatus(null);
+                    setSubmitSuccessNotice(null);
                   }}
                   onStartExecution={handleSubmit}
                 />

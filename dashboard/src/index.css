@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:is(.dark, .dark *));
 
 @layer base {
   body {
@@ -6,6 +7,145 @@
     color: #1e293b;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   }
+
+  html.dark body {
+    background-color: #0b1120;
+    color: #e2e8f0;
+  }
+}
+
+/* Automatic dark theme fallbacks for light-authored components without explicit dark:* classes */
+html.dark .bg-white:not([class*="dark:bg-"]) {
+  background-color: #111827;
+}
+
+html.dark .bg-slate-50:not([class*="dark:bg-"]),
+html.dark .bg-slate-50\/50:not([class*="dark:bg-"]),
+html.dark .bg-slate-50\/60:not([class*="dark:bg-"]),
+html.dark .bg-slate-50\/70:not([class*="dark:bg-"]) {
+  background-color: #182235;
+}
+
+html.dark .bg-slate-100:not([class*="dark:bg-"]) {
+  background-color: #0b1120;
+}
+
+html.dark .bg-slate-200:not([class*="dark:bg-"]) {
+  background-color: #334155;
+}
+
+html.dark .hover\:bg-slate-50:hover:not([class*="dark:hover:bg-"]),
+html.dark .hover\:bg-slate-100:hover:not([class*="dark:hover:bg-"]) {
+  background-color: #1e293b;
+}
+
+html.dark .border-slate-100:not([class*="dark:border-"]) {
+  border-color: #1e293b;
+}
+
+html.dark .border-slate-200:not([class*="dark:border-"]) {
+  border-color: #293548;
+}
+
+html.dark .border-slate-300:not([class*="dark:border-"]) {
+  border-color: #3b4b63;
+}
+
+html.dark .divide-slate-100 > :not(:last-child),
+html.dark .divide-slate-200 > :not(:last-child) {
+  border-color: #1e293b;
+}
+
+html.dark .text-slate-900:not([class*="dark:text-"]) {
+  color: #f1f5f9;
+}
+
+html.dark .text-slate-800:not([class*="dark:text-"]) {
+  color: #e2e8f0;
+}
+
+html.dark .text-slate-700:not([class*="dark:text-"]) {
+  color: #cbd5e1;
+}
+
+html.dark .text-slate-600:not([class*="dark:text-"]) {
+  color: #94a3b8;
+}
+
+html.dark .text-slate-500:not([class*="dark:text-"]) {
+  color: #94a3b8;
+}
+
+html.dark .text-slate-400:not([class*="dark:text-"]) {
+  color: #64748b;
+}
+
+html.dark .hover\:text-slate-900:hover:not([class*="dark:hover:text-"]) {
+  color: #f8fafc;
+}
+
+html.dark .hover\:text-slate-800:hover:not([class*="dark:hover:text-"]) {
+  color: #f1f5f9;
+}
+
+html.dark .hover\:text-slate-700:hover:not([class*="dark:hover:text-"]) {
+  color: #e2e8f0;
+}
+
+html.dark .bg-slate-900:not(header):not([class*="dark:bg-"]) {
+  background-color: #334155;
+}
+
+html.dark .bg-red-50:not([class*="dark:bg-"]),
+html.dark .bg-red-50\/40:not([class*="dark:bg-"]) {
+  background-color: rgba(204, 0, 0, 0.14);
+}
+
+html.dark .border-red-200:not([class*="dark:border-"]) {
+  border-color: rgba(204, 0, 0, 0.45);
+}
+
+html.dark .bg-emerald-50:not([class*="dark:bg-"]) {
+  background-color: rgba(16, 185, 129, 0.14);
+}
+
+html.dark .text-emerald-700:not([class*="dark:text-"]) {
+  color: #6ee7b7;
+}
+
+html.dark .border-emerald-200:not([class*="dark:border-"]),
+html.dark .border-emerald-300:not([class*="dark:border-"]) {
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+html.dark .bg-amber-50:not([class*="dark:bg-"]) {
+  background-color: rgba(245, 158, 11, 0.14);
+}
+
+html.dark .text-amber-700:not([class*="dark:text-"]) {
+  color: #fcd34d;
+}
+
+html.dark .bg-rose-50:not([class*="dark:bg-"]) {
+  background-color: rgba(244, 63, 94, 0.14);
+}
+
+html.dark .text-rose-700:not([class*="dark:text-"]),
+html.dark .text-rose-900:not([class*="dark:text-"]) {
+  color: #fda4af;
+}
+
+html.dark input:not([class*="dark:bg-"]),
+html.dark select:not([class*="dark:bg-"]),
+html.dark textarea:not([class*="dark:bg-"]) {
+  background-color: #0f172a;
+  color: #f1f5f9;
+  border-color: #334155;
+}
+
+html.dark input::placeholder,
+html.dark textarea::placeholder {
+  color: #64748b;
 }
 
 @keyframes progress-stripes {

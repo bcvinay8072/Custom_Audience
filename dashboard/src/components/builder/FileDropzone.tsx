@@ -1,11 +1,23 @@
 import React, { useState } from 'react';
 
 interface FileDropzoneProps {
-  onFileUploaded?: (fileName: string, type: 'seed' | 'suppression') => void;
+  title?: string;
+  inputId?: string;
+  currentFileName?: string;
+  embedded?: boolean;
+  onFileUploaded?: (fileName: string) => void;
+  onFileCleared?: () => void;
 }
 
-export const FileDropzone: React.FC<FileDropzoneProps> = ({ onFileUploaded }) => {
-  const [uploadedFiles, setUploadedFiles] = useState<{ name: string; size: string; type: string }[]>([]);
+export const FileDropzone: React.FC<FileDropzoneProps> = ({
+  title,
+  inputId = 'file-upload',
+  currentFileName = '',
+  embedded = false,
+  onFileUploaded,
+  onFileCleared,
+}) => {
+  const [fileSize, setFileSize] = useState<string>('');
   const [isDragging, setIsDragging] = useState(false);
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -21,48 +33,46 @@ export const FileDropzone: React.FC<FileDropzoneProps> = ({ onFileUploaded }) =>
     e.preventDefault();
     setIsDragging(false);
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      processFiles(e.dataTransfer.files);
+      processFile(e.dataTransfer.files[0]);
     }
   };
 
   const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
-      processFiles(e.target.files);
+      processFile(e.target.files[0]);
     }
   };
 
-  const processFiles = (files: FileList) => {
-    const newFiles = Array.from(files).map((f) => ({
-      name: f.name,
-      size: `${(f.size / 1024).toFixed(1)} KB`,
-      type: f.name.toLowerCase().includes('suppress') ? 'suppression' : 'seed',
-    }));
-    setUploadedFiles((prev) => [...prev, ...newFiles]);
-    if (onFileUploaded && newFiles[0]) {
-      onFileUploaded(newFiles[0].name, newFiles[0].type as 'seed' | 'suppression');
+  const processFile = (file: File) => {
+    setFileSize(`${(file.size / 1024).toFixed(1)} KB`);
+    if (onFileUploaded) {
+      onFileUploaded(file.name);
     }
   };
 
-  const removeFile = (index: number) => {
-    setUploadedFiles((prev) => prev.filter((_, i) => i !== index));
+  const handleClear = () => {
+    setFileSize('');
+    if (onFileCleared) {
+      onFileCleared();
+    }
   };
 
-  return (
-    <div className="bg-white border border-slate-200 rounded-lg p-5">
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center space-x-2">
-          <span className="text-xs font-bold text-slate-800 uppercase tracking-wide">
-            Upload Seed or Suppression CSV / XLSX (Optional)
+  const body = (
+    <>
+      {title && (
+        <div className="flex items-center justify-between mb-2">
+          <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wide">
+            {title}
           </span>
+          <span className="text-[11px] font-mono text-slate-400">.csv, .xlsx, .txt</span>
         </div>
-        <span className="text-[11px] font-mono text-slate-400">Supported: .csv, .xlsx, .txt</span>
-      </div>
+      )}
 
       <div
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
-        className={`border-2 border-dashed rounded-lg p-6 text-center transition-colors cursor-pointer ${
+        className={`border-2 border-dashed rounded-lg ${embedded ? 'p-4' : 'p-5'} text-center transition-colors cursor-pointer ${
           isDragging
             ? 'border-[#CC0000] bg-red-50/40'
             : 'border-slate-300 hover:border-slate-400 bg-slate-50/60'
@@ -70,48 +80,48 @@ export const FileDropzone: React.FC<FileDropzoneProps> = ({ onFileUploaded }) =>
       >
         <input
           type="file"
-          id="file-upload"
+          id={inputId}
           className="hidden"
-          multiple
           accept=".csv,.xlsx,.txt"
           onChange={handleFileInput}
         />
-        <label htmlFor="file-upload" className="cursor-pointer">
+        <label htmlFor={inputId} className="cursor-pointer block">
           <div className="text-xs font-semibold text-slate-700">
-            Drag and drop files or <span className="text-[#CC0000] underline font-bold">browse</span> to upload seed or suppression lists
+            Drag and drop file or <span className="text-[#CC0000] underline font-bold">browse</span> to upload
           </div>
-          <p className="text-[11px] text-slate-400 mt-1">
-            Files placed in volume storage at /Volumes/staples_b2b/uploads/
-          </p>
+          {!title && (
+            <div className="text-[10px] font-mono text-slate-400 mt-1">
+              Supported formats: .csv, .xlsx, .txt
+            </div>
+          )}
         </label>
       </div>
 
-      {uploadedFiles.length > 0 && (
-        <div className="mt-3 space-y-2">
-          {uploadedFiles.map((file, idx) => (
-            <div
-              key={idx}
-              className="flex items-center justify-between bg-slate-50 border border-slate-200 px-3 py-1.5 rounded text-xs"
-            >
-              <div className="flex items-center space-x-2 truncate">
-                <span className="font-mono text-[10px] bg-slate-200 text-slate-700 px-1 py-0.5 rounded uppercase">
-                  {file.type}
-                </span>
-                <span className="font-medium text-slate-800 truncate">{file.name}</span>
-                <span className="text-slate-400 font-mono text-[11px]">({file.size})</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => removeFile(idx)}
-                className="text-slate-400 hover:text-rose-600 font-bold px-1.5"
-              >
-                X
-              </button>
-            </div>
-          ))}
+      {currentFileName && (
+        <div className="mt-2.5 flex items-center justify-between bg-slate-50 border border-slate-200 px-3 py-1.5 rounded text-xs">
+          <div className="flex items-center space-x-2 truncate">
+            <span className="font-mono text-[10px] bg-emerald-100 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300 px-1.5 py-0.5 rounded uppercase font-semibold">
+              Selected
+            </span>
+            <span className="font-medium text-slate-800 truncate">{currentFileName}</span>
+            {fileSize && <span className="text-slate-400 font-mono text-[11px]">({fileSize})</span>}
+          </div>
+          <button
+            type="button"
+            onClick={handleClear}
+            className="text-slate-400 hover:text-rose-600 font-bold px-1.5"
+            title="Remove file"
+          >
+            X
+          </button>
         </div>
       )}
-    </div>
+    </>
   );
-};
 
+  if (embedded) {
+    return <div className="pt-1">{body}</div>;
+  }
+
+  return <div className="bg-white border border-slate-200 rounded-lg p-5">{body}</div>;
+};

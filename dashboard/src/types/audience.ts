@@ -13,7 +13,7 @@ export type BuyerStrategy =
   | 'lapsed' 
   | 'new' 
   | 'new_and_young' 
-  | 'master_customer_list' 
+  | 'master_customer_list'
   | 'vertical_market' 
   | 'lapsed_class_or_dept';
 
@@ -86,15 +86,21 @@ export interface AudienceRequest {
   file_name?: FileNameOverride;
 }
 
+export type ThemeMode = 'system' | 'light' | 'dark';
+
 export interface FilterOption {
+  id: string;
   key: keyof AudienceFilters;
   label: string;
-  category: 'Product' | 'Customer' | 'Exclusions' | 'Decision Authority';
+  category: 'Filters' | 'Business Profile' | 'Exclusions' | 'Decision Makers';
   inputType: 'text' | 'select' | 'multi-select' | 'textarea' | 'file' | 'toggle' | 'number';
+  mode?: 'inline' | 'file';
   placeholder?: string;
   options?: string[];
   required?: boolean;
   helperText?: string;
+  description?: string;
+  example?: string;
 }
 
 export interface AudienceTemplate {

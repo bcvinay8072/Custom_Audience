@@ -131,10 +131,21 @@ export function generateYamlConfig(request: AudienceRequest): string {
       return;
     }
 
-    // 12. Brand: { value: "Kleenex" }
+    // 12. Brand: { value: "Kleenex" } or { values: [...] }
     if (key === 'brand') {
-      const v = typeof val === 'object' && val !== null ? (val as Record<string, unknown>).value : val;
-      if (v) cleanFilters['brand'] = { value: String(v).trim() };
+      if (typeof val === 'object' && val !== null && Array.isArray((val as Record<string, unknown>).values)) {
+        const vals = ((val as Record<string, unknown>).values as unknown[])
+          .map((v) => String(v).trim())
+          .filter(Boolean);
+        if (vals.length === 1) {
+          cleanFilters['brand'] = { value: vals[0] };
+        } else if (vals.length > 1) {
+          cleanFilters['brand'] = { values: vals };
+        }
+      } else {
+        const v = typeof val === 'object' && val !== null ? (val as Record<string, unknown>).value : val;
+        if (v) cleanFilters['brand'] = { value: String(v).trim() };
+      }
       return;
     }
 

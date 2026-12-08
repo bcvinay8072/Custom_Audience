@@ -6,6 +6,18 @@ export interface ValidationIssue {
   type: 'error' | 'warning';
 }
 
+function hasNonEmptyFilterValue(val: unknown): boolean {
+  if (!val) return false;
+  if (typeof val === 'string') return val.trim().length > 0;
+  if (typeof val === 'object') {
+    const fv = val as Record<string, unknown>;
+    if ('file' in fv) return typeof fv.file === 'string' && fv.file.trim().length > 0;
+    if (Array.isArray(fv.values)) return fv.values.length > 0;
+    if (typeof fv.value === 'string') return fv.value.trim().length > 0;
+  }
+  return false;
+}
+
 export function validateAudienceRequest(req: AudienceRequest): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
 
@@ -52,32 +64,38 @@ export function validateAudienceRequest(req: AudienceRequest): ValidationIssue[]
 
   // Product filter requirement
   const hasProductFilter = Boolean(
-    req.filters.product_category ||
-    req.filters.sku ||
-    req.filters.class ||
-    req.filters.dept_id ||
-    req.filters.brand ||
-    req.filters.eco_id ||
-    req.filters.vendor ||
-    req.filters.class_nums_pipe ||
-    req.filters.dept_ids_pipe
+    hasNonEmptyFilterValue(req.filters.product_category) ||
+    hasNonEmptyFilterValue(req.filters.sku) ||
+    hasNonEmptyFilterValue(req.filters.class) ||
+    hasNonEmptyFilterValue(req.filters.dept_id) ||
+    hasNonEmptyFilterValue(req.filters.brand) ||
+    hasNonEmptyFilterValue(req.filters.eco_id) ||
+    hasNonEmptyFilterValue(req.filters.vendor) ||
+    hasNonEmptyFilterValue(req.filters.class_nums_pipe) ||
+    hasNonEmptyFilterValue(req.filters.dept_ids_pipe)
   );
 
   if (['new_and_young', 'lapsed', 'active_purchasers', 'eol'].includes(req.audience_type)) {
     if (!hasProductFilter) {
       issues.push({
         field: 'filters',
-        message: 'A product filter (Category, Department, Class, SKU, Brand, or Vendor) is required.',
+        message: 'A product filter (Category, Department, Class, SKU, Brand, or Vendor) with a value or uploaded file is required.',
         type: 'error',
       });
     }
   }
 
   if (req.audience_type === 'master_customer') {
-    if (!req.filters.master_customer_num) {
+    if (!hasNonEmptyFilterValue(req.filters.master_customer_num)) {
+      const isFileMode =
+        typeof req.filters.master_customer_num === 'object' &&
+        req.filters.master_customer_num !== null &&
+        'file' in req.filters.master_customer_num;
       issues.push({
         field: 'master_customer_num',
-        message: 'Master customer number list or file reference is required.',
+        message: isFileMode
+          ? 'Please upload a Master Customer Numbers file below.'
+          : 'Master customer number list or file upload is required.',
         type: 'error',
       });
     }

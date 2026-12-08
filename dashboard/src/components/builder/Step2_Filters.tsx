@@ -2,7 +2,6 @@ import React from 'react';
 import { AudienceRequest, LapsedWindow } from '../../types/audience';
 import { FilterBuilder } from './FilterBuilder';
 import { LapsedWindowSlider } from './LapsedWindowSlider';
-import { FileDropzone } from './FileDropzone';
 
 interface Step2Props {
   data: AudienceRequest;
@@ -40,7 +39,7 @@ export const Step2_Filters: React.FC<Step2Props> = ({ data, onChange }) => {
               Lookback History Window (Months)
             </label>
             <p className="text-[11px] text-slate-500">
-              Transaction history lookback period evaluated against anchor date
+              How many months of past purchases to include
             </p>
           </div>
           <div className="flex items-center space-x-2">
@@ -61,27 +60,12 @@ export const Step2_Filters: React.FC<Step2Props> = ({ data, onChange }) => {
         </div>
       )}
 
-      {/* Dynamic Filter Builder */}
+      {/* Dynamic Filter Builder (includes inline File Upload inside SKU / Master Customer file filter cards) */}
       <FilterBuilder
         filters={data.filters}
         requiredKeys={requiredKeys}
         onChange={(filters) => onChange({ filters })}
       />
-
-      {/* File Upload Section */}
-      <FileDropzone
-        onFileUploaded={(fileName) => {
-          if (data.audience_type === 'master_customer') {
-            onChange({
-              filters: {
-                ...data.filters,
-                master_customer_num: { file: fileName },
-              },
-            });
-          }
-        }}
-      />
     </div>
   );
 };
-
